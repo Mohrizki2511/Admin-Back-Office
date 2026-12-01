@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --kp-bg: #0B0F19;
+    --kp-elevated: #101622;
+    --kp-surface: #151B26;
+    --kp-surface-light: #1C2433;
+    --kp-border: rgba(255, 255, 255, 0.10);
+    --kp-accent: #00FFAA;
+    --kp-accent-text: #051B11;
+    --kp-danger: #FF4D6D;
+    --kp-warning: #FFB020;
+    --kp-info: #38BDF8;
+    --kp-purple: #A78BFA;
+    --kp-text-primary: #F3F6FC;
+    --kp-text-secondary: #9AA5B8;
+    --kp-text-muted: #647085;
+  }
+
+  html, body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #0B0F19;
+    color: #F3F6FC;
+    letter-spacing: 0.01em;
+  }
+
+  .font-mono, code, pre {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0B0F19;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Thermal & Browser Print Styles */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .thermal-58 {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    margin: 0 auto !important;
+    padding: 2mm !important;
+    font-size: 10px !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+  }
+  .thermal-80 {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    font-size: 11px !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+  }
+  .a4-sheet {
+    width: 100% !important;
+    max-width: 210mm !important;
+    margin: 0 auto !important;
+    padding: 12mm !important;
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif !important;
+    font-size: 11px !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+  }
+}
+
+.print-only {
+  display: none;
+}

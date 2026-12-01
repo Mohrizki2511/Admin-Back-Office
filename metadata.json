@@ -1,0 +1,6 @@
+{
+  "name": "KasirPro Back-Office",
+  "description": "Aplikasi manajemen back-office toko untuk admin KasirPro POS dengan Firebase Auth, Cloud Firestore, analitik keuangan, manajemen stok, supplier, dan ekspor laporan.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,378 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity helpers (P7 contract)
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function usernameKey() {
+      return request.auth.token.email.split('@')[0].lower();
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(usernameKey());
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && exists(userPath())
+        && get(userPath()).data.get('isActive', 'FALSE') == 'TRUE'
+        && get(userPath()).data.get('isDeleted', 'FALSE') != 'TRUE';
+    }
+
+    function isAdmin() {
+      return isActiveUser() && get(userPath()).data.get('role', '') == 'admin';
+    }
+
+    // Validation primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoolFlag(val) {
+      return val is string && (val == 'TRUE' || val == 'FALSE');
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is number || data[key] is int || data[key] is float || data[key] is string);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'username', 'fullName', 'role', 'isActive', 'isDeleted'])
+        && data.keys().hasOnly(['id', 'username', 'fullName', 'role', 'isActive', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 3 && data.id.size() <= 50
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 50
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.role in ['admin', 'kasir']
+        && isBoolFlag(data.isActive)
+        && isBoolFlag(data.isDeleted)
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll(['id', 'storeName'])
+        && data.keys().hasOnly(['id', 'storeName', 'storeAddress', 'storePhone', 'receiptFooter', 'taxPercent', 'pointsPerAmount', 'redeemPointValue', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 120
+        && isOptStr(data, 'storeAddress', 300)
+        && isOptStr(data, 'storePhone', 40)
+        && isOptStr(data, 'receiptFooter', 300)
+        && isOptNum(data, 'taxPercent')
+        && isOptNum(data, 'pointsPerAmount')
+        && isOptNum(data, 'redeemPointValue')
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'name', 'costPrice', 'sellPrice', 'stock'])
+        && data.keys().hasOnly(['id', 'clientId', 'sku', 'name', 'category', 'unit', 'costPrice', 'previousCostPrice', 'sellPrice', 'stock', 'minStock', 'additionalUnitsJson', 'wholesaleTiersJson', 'isActive', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && isOptStr(data, 'sku', 80)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptStr(data, 'category', 80)
+        && isOptStr(data, 'unit', 32)
+        && isOptNum(data, 'costPrice')
+        && isOptNum(data, 'previousCostPrice')
+        && isOptNum(data, 'sellPrice')
+        && isOptNum(data, 'stock')
+        && isOptNum(data, 'minStock')
+        && isOptStr(data, 'additionalUnitsJson', 100000)
+        && isOptStr(data, 'wholesaleTiersJson', 100000)
+        && (!('isActive' in data) || isBoolFlag(data.isActive))
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidStockLog(data) {
+      return data.keys().hasAll(['id', 'productId', 'productName', 'type', 'qtyChange', 'stockBefore', 'stockAfter'])
+        && data.keys().hasOnly(['id', 'clientId', 'productId', 'productName', 'sku', 'type', 'qtyChange', 'stockBefore', 'stockAfter', 'referenceId', 'notes', 'createdBy', '_dk', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && data.productId is string && data.productId.size() <= 64
+        && data.productName is string && data.productName.size() <= 160
+        && isOptStr(data, 'sku', 80)
+        && data.type is string && (data.type in ['IN', 'OUT', 'OPNAME', 'SALE', 'VOID'] || data.type.matches('^OPNA.*'))
+        && isOptNum(data, 'qtyChange')
+        && isOptNum(data, 'stockBefore')
+        && isOptNum(data, 'stockAfter')
+        && isOptStr(data, 'referenceId', 80)
+        && isOptStr(data, 'notes', 300)
+        && isOptStr(data, 'createdBy', 64)
+        && isOptStr(data, '_dk', 8)
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().hasOnly(['id', 'clientId', 'name', 'phone', 'notes', 'points', 'totalSpent', 'transactionCount', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isOptStr(data, 'phone', 40)
+        && isOptStr(data, 'notes', 300)
+        && isOptNum(data, 'points')
+        && isOptNum(data, 'totalSpent')
+        && isOptNum(data, 'transactionCount')
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'expenseDate', 'category', 'amount'])
+        && data.keys().hasOnly(['id', 'clientId', 'expenseDate', 'category', 'description', 'amount', 'notes', 'referenceId', 'createdBy', '_dk', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && data.expenseDate is string && data.expenseDate.size() <= 16
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && isOptStr(data, 'description', 300)
+        && isOptNum(data, 'amount')
+        && isOptStr(data, 'notes', 300)
+        && isOptStr(data, 'referenceId', 80)
+        && isOptStr(data, 'createdBy', 64)
+        && isOptStr(data, '_dk', 8)
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().hasOnly(['id', 'clientId', 'name', 'phone', 'address', 'notes', 'productIds', 'isActive', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isOptStr(data, 'phone', 40)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'notes', 300)
+        && (!('productIds' in data) || (data.productIds is list && data.productIds.size() <= 5000))
+        && (!('isActive' in data) || isBoolFlag(data.isActive))
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidSupplierInvoice(data) {
+      return data.keys().hasAll(['id', 'invoiceNumber', 'invoiceDate', 'supplierId', 'supplierName', 'itemsJson', 'totalAmount', 'totalQty'])
+        && data.keys().hasOnly(['id', 'clientId', 'invoiceNumber', 'invoiceDate', 'supplierId', 'supplierName', 'itemsJson', 'totalAmount', 'totalQty', 'recordAsExpense', 'expenseId', 'paymentStatus', 'paidAmount', 'remainingDebt', 'dueDate', 'notes', 'createdBy', '_dk', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 80
+        && data.invoiceDate is string && data.invoiceDate.size() <= 16
+        && data.supplierId is string && data.supplierId.size() <= 64
+        && data.supplierName is string && data.supplierName.size() <= 120
+        && data.itemsJson is string && data.itemsJson.size() <= 200000
+        && isOptNum(data, 'totalAmount')
+        && isOptNum(data, 'totalQty')
+        && (!('recordAsExpense' in data) || isBoolFlag(data.recordAsExpense))
+        && isOptStr(data, 'expenseId', 64)
+        && (!('paymentStatus' in data) || data.paymentStatus in ['PAID', 'PARTIAL', 'UNPAID'])
+        && isOptNum(data, 'paidAmount')
+        && isOptNum(data, 'remainingDebt')
+        && isOptStr(data, 'dueDate', 16)
+        && isOptStr(data, 'notes', 300)
+        && isOptStr(data, 'createdBy', 64)
+        && isOptStr(data, '_dk', 8)
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidSupplierDebtPayment(data) {
+      return data.keys().hasAll(['id', 'paymentDate', 'supplierId', 'invoiceId', 'amount'])
+        && data.keys().hasOnly(['id', 'clientId', 'paymentNumber', 'paymentDate', 'supplierId', 'supplierName', 'invoiceId', 'invoiceNumber', 'amount', 'paymentMethod', 'recordAsExpense', 'expenseId', 'notes', 'createdBy', '_dk', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && isOptStr(data, 'paymentNumber', 64)
+        && data.paymentDate is string && data.paymentDate.size() <= 16
+        && data.supplierId is string && data.supplierId.size() <= 64
+        && isOptStr(data, 'supplierName', 120)
+        && data.invoiceId is string && data.invoiceId.size() <= 64
+        && isOptStr(data, 'invoiceNumber', 80)
+        && isOptNum(data, 'amount')
+        && isOptStr(data, 'paymentMethod', 32)
+        && (!('recordAsExpense' in data) || isBoolFlag(data.recordAsExpense))
+        && isOptStr(data, 'expenseId', 64)
+        && isOptStr(data, 'notes', 300)
+        && isOptStr(data, 'createdBy', 64)
+        && isOptStr(data, '_dk', 8)
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    function isValidSupplierReturn(data) {
+      return data.keys().hasAll(['id', 'returnNumber', 'returnDate', 'supplierId', 'supplierName', 'itemsJson', 'totalAmount', 'totalQty', 'reason'])
+        && data.keys().hasOnly(['id', 'clientId', 'returnNumber', 'returnDate', 'supplierId', 'supplierName', 'invoiceId', 'invoiceNumber', 'itemsJson', 'totalAmount', 'totalQty', 'reason', 'recordAsExpenseRefund', 'settlementType', 'debtDeductionAmount', 'expenseId', 'notes', 'createdBy', '_dk', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 64
+        && isOptStr(data, 'clientId', 64)
+        && data.returnNumber is string && data.returnNumber.size() <= 64
+        && data.returnDate is string && data.returnDate.size() <= 16
+        && data.supplierId is string && data.supplierId.size() <= 64
+        && data.supplierName is string && data.supplierName.size() <= 120
+        && isOptStr(data, 'invoiceId', 64)
+        && isOptStr(data, 'invoiceNumber', 80)
+        && data.itemsJson is string && data.itemsJson.size() <= 200000
+        && isOptNum(data, 'totalAmount')
+        && isOptNum(data, 'totalQty')
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 120
+        && (!('recordAsExpenseRefund' in data) || isBoolFlag(data.recordAsExpenseRefund))
+        && isOptStr(data, 'settlementType', 32)
+        && isOptNum(data, 'debtDeductionAmount')
+        && isOptStr(data, 'expenseId', 64)
+        && isOptStr(data, 'notes', 300)
+        && isOptStr(data, 'createdBy', 64)
+        && isOptStr(data, '_dk', 8)
+        && (!('isDeleted' in data) || isBoolFlag(data.isDeleted))
+        && isOptStr(data, 'createdAt', 32)
+        && isOptStr(data, 'updatedAt', 32);
+    }
+
+    // users: get sendiri atau admin; list/create/delete admin; update admin atau sendiri hanya updatedAt
+    match /users/{usernameLower} {
+      allow get: if isValidId(usernameLower) && isSignedIn() && (usernameKey() == usernameLower || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(usernameLower) && isAdmin() && isValidUser(incoming());
+      allow update: if isValidId(usernameLower) && isValidUser(incoming()) && (
+        isAdmin() ||
+        (isActiveUser() && usernameKey() == usernameLower && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']))
+      );
+      allow delete: if isValidId(usernameLower) && isAdmin();
+    }
+
+    // store_settings: baca pengguna aktif; tulis admin
+    match /store_settings/{settingId} {
+      allow get: if isValidId(settingId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.get('isDeleted', 'FALSE') != 'TRUE';
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidStoreSettings(incoming());
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // products: baca pengguna aktif; create/delete admin; update admin atau kasir hanya stock/updatedAt saat jual
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.get('isDeleted', 'FALSE') != 'TRUE';
+      allow create: if isValidId(productId) && isAdmin() && isValidProduct(incoming());
+      allow update: if isValidId(productId) && isValidProduct(incoming()) && (
+        isAdmin() ||
+        (isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']))
+      );
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // stock_logs: baca pengguna aktif; create pengguna aktif (SALE dari kasir, IN/OUT/OPNAME/VOID dari admin); update/delete admin
+    match /stock_logs/{logId} {
+      allow get: if isValidId(logId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.get('isDeleted', 'FALSE') != 'TRUE';
+      allow create: if isValidId(logId) && isValidStockLog(incoming()) && (
+        isAdmin() ||
+        (isActiveUser() && incoming().type == 'SALE')
+      );
+      allow update: if isValidId(logId) && isAdmin() && isValidStockLog(incoming());
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // customers: baca/create/update pengguna aktif (non-hapus); hapus (soft delete atau fisik) hanya admin
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.get('isDeleted', 'FALSE') != 'TRUE';
+      allow create: if isValidId(customerId) && isActiveUser() && isValidCustomer(incoming());
+      allow update: if isValidId(customerId) && isValidCustomer(incoming()) && (
+        isAdmin() ||
+        (isActiveUser() && incoming().get('isDeleted', 'FALSE') == existing().get('isDeleted', 'FALSE'))
+      );
+      allow delete: if isValidId(customerId) && isAdmin();
+    }
+
+    // transactions: baca pengguna aktif; create oleh pengguna aktif (aplikasi kasir); VOID/update/delete hanya admin
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && isActiveUser();
+      allow list: if isActiveUser() && (isAdmin() || resource.data.cashierUsername == usernameKey() || resource.data.cashierId == usernameKey());
+      allow create: if isValidId(transactionId) && isActiveUser() && incoming().status == 'COMPLETED';
+      allow update: if isValidId(transactionId) && isAdmin();
+      allow delete: if isValidId(transactionId) && isAdmin();
+    }
+
+    // shifts: admin lihat semua, kasir hanya miliknya; create/update shift sendiri oleh kasir atau admin; delete hanya admin
+    match /shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && (isAdmin() || (isActiveUser() && (existing().cashierUsername == usernameKey() || existing().userId == usernameKey())));
+      allow list: if isActiveUser() && (isAdmin() || resource.data.cashierUsername == usernameKey() || resource.data.userId == usernameKey());
+      allow create: if isValidId(shiftId) && (isAdmin() || (isActiveUser() && (incoming().cashierUsername == usernameKey() || incoming().userId == usernameKey())));
+      allow update: if isValidId(shiftId) && (isAdmin() || (isActiveUser() && (existing().cashierUsername == usernameKey() || existing().userId == usernameKey())));
+      allow delete: if isValidId(shiftId) && isAdmin();
+    }
+
+    // expenses: baca/create pengguna aktif; update/hapus hanya admin (tidak bisa dihapus kasir)
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.get('isDeleted', 'FALSE') != 'TRUE';
+      allow create: if isValidId(expenseId) && isActiveUser() && isValidExpense(incoming());
+      allow update: if isValidId(expenseId) && isAdmin() && isValidExpense(incoming());
+      allow delete: if isValidId(expenseId) && isAdmin();
+    }
+
+    // suppliers, supplier_invoices, supplier_returns: selalu khusus admin
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(supplierId) && isAdmin() && isValidSupplier(incoming());
+      allow delete: if isValidId(supplierId) && isAdmin();
+    }
+
+    match /supplier_invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(invoiceId) && isAdmin() && isValidSupplierInvoice(incoming());
+      allow delete: if isValidId(invoiceId) && isAdmin();
+    }
+
+    match /supplier_debt_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(paymentId) && isAdmin() && isValidSupplierDebtPayment(incoming());
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /supplier_returns/{returnId} {
+      allow get: if isValidId(returnId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(returnId) && isAdmin() && isValidSupplierReturn(incoming());
+      allow delete: if isValidId(returnId) && isAdmin();
+    }
+
+    // _counters: baca/buat/ubah untuk pengguna aktif, hapus admin
+    match /_counters/{counterId} {
+      allow get: if isValidId(counterId) && isActiveUser();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(counterId) && isActiveUser()
+        && incoming().keys().hasOnly(['count', 'seq', 'value', 'current', 'updatedAt']);
+      allow delete: if isValidId(counterId) && isAdmin();
+    }
+  }
+}
